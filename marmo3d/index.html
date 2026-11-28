@@ -1,0 +1,891 @@
+<title>Showroom Lastre 3D</title>
+<meta charset="utf-8">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Italiana&family=Manrope:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: full-bleed 3D stage, control desk docked left (desktop) or as bottom sheet (phone). Single dark "stone gallery" look. */
+:root{
+  --ink:#151311;        /* stage + panel ground */
+  --panel:#1d1a17;
+  --raise:#28241f;
+  --line:#3a342d;
+  --text:#efe8de;
+  --mute:#a79c8e;
+  --brass:#c9a46a;      /* accent: polished brass */
+  --brass-2:#e4c48e;
+  --f-display:"Italiana", "Didot", "Bodoni 72", Georgia, serif;
+  --f-body:"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{margin:0;background:var(--ink);color:var(--text);font-family:var(--f-body);font-size:14px;overflow:hidden}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.app{display:grid;grid-template-columns:360px 1fr;height:100%}
+.desk{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto;display:flex;flex-direction:column;gap:22px;
+  padding-block:22px 28px;padding-left:max(18px, env(safe-area-inset-left,0px));padding-right:18px;min-width:0}
+.brand{display:flex;flex-direction:column;gap:4px}
+.brand h1{font-family:var(--f-display);font-weight:400;font-size:34px;letter-spacing:.02em;margin:0;line-height:1}
+.brand p{margin:0;color:var(--mute);font-size:12.5px;line-height:1.5}
+.sec{display:flex;flex-direction:column;gap:12px}
+.sec h2{margin:0;font-size:11px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--brass)}
+.slabs{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slab{position:relative;aspect-ratio:1/1;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:var(--raise) center/cover;cursor:pointer;padding:0;color:var(--text)}
+.slab[aria-pressed="true"]{outline:2px solid var(--brass);outline-offset:2px}
+.slab span{position:absolute;left:0;right:0;bottom:0;padding:14px 6px 5px;font-size:10.5px;font-weight:600;text-align:left;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.slab.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;border-style:dashed;font-size:11px;font-weight:600;color:var(--brass-2)}
+.slab.add svg{width:22px;height:22px}
+.preview{position:relative;border-radius:6px;overflow:hidden;border:1px solid var(--line);background:#000}
+.preview canvas{display:block;width:100%;height:auto}
+.preview .tag{position:absolute;top:8px;left:8px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;background:rgba(0,0,0,.6);padding:4px 7px;border-radius:3px}
+.preview button{position:absolute;top:6px;right:6px}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--raise);border:1px solid var(--line);border-radius:7px;padding:3px;gap:3px}
+.seg button{border:0;background:transparent;color:var(--mute);padding:8px 6px;border-radius:5px;font:600 12px var(--f-body);cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--text);color:var(--ink)}
+.row{display:flex;flex-direction:column;gap:6px}
+.row label{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute)}
+.row label output{color:var(--text);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--brass);margin:0}
+.check{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--text);cursor:pointer}
+.check input{accent-color:var(--brass);width:16px;height:16px}
+.sw{display:flex;flex-wrap:wrap;gap:10px}
+.sw button{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);cursor:pointer;background-size:cover}
+.sw button[aria-pressed="true"]{border-color:var(--brass);box-shadow:0 0 0 2px var(--panel) inset}
+.note{font-size:11.5px;color:var(--mute);line-height:1.5;margin:0}
+.btn{border:1px solid var(--line);background:var(--raise);color:var(--text);border-radius:6px;padding:8px 12px;font:600 12px var(--f-body);cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.btn:hover{border-color:var(--brass)}
+.btn.primary{background:var(--brass);border-color:var(--brass);color:#1a140c}
+.btn svg{width:16px;height:16px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--brass-2);outline-offset:2px}
+.stage{position:relative;min-width:0;overflow:hidden}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bar{position:absolute;top:14px;left:14px;right:max(14px, env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;pointer-events:none}
+.bar > *{pointer-events:auto}
+.tabs{display:flex;background:rgba(21,19,17,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.08);border-radius:999px;padding:4px}
+.tabs button{border:0;background:transparent;color:var(--text);padding:9px 16px;border-radius:999px;font:600 13px var(--f-body);cursor:pointer}
+.tabs button[aria-pressed="true"]{background:var(--text);color:var(--ink)}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.tools .btn{background:rgba(21,19,17,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-color:rgba(255,255,255,.1)}
+.tools .btn[aria-pressed="true"]{border-color:var(--brass);color:var(--brass-2)}
+.tools .btn.primary{background:var(--brass);color:#1a140c}
+.views{position:absolute;left:14px;bottom:max(14px, env(safe-area-inset-bottom,0px));display:flex;gap:6px;flex-wrap:wrap}
+.views button{border:1px solid rgba(255,255,255,.12);background:rgba(21,19,17,.66);backdrop-filter:blur(8px);color:var(--text);padding:7px 12px;border-radius:999px;font:600 12px var(--f-body);cursor:pointer}
+.views button:hover{border-color:var(--brass)}
+.hint{position:absolute;right:14px;bottom:max(14px, env(safe-area-inset-bottom,0px));font-size:11.5px;color:rgba(239,232,222,.7);background:rgba(21,19,17,.55);padding:6px 10px;border-radius:999px}
+.loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;background:var(--ink);font-family:var(--f-display);font-size:26px;transition:opacity .6s}
+.loading small{font-family:var(--f-body);font-size:12px;color:var(--mute)}
+.loading.done{opacity:0;pointer-events:none}
+.modal{position:fixed;inset:0;background:rgba(10,9,8,.86);display:flex;align-items:center;justify-content:center;padding:max(20px, env(safe-area-inset-top,0px)) max(16px, env(safe-area-inset-right,0px)) max(20px, env(safe-area-inset-bottom,0px)) max(16px, env(safe-area-inset-left,0px));z-index:20}
+.modal-in{max-width:min(1100px,100%);display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.modal img{max-height:72vh;width:auto;max-width:100%;border-radius:6px;align-self:center;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.modal .row2{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.modal p{margin:0;color:var(--mute);font-size:12.5px}
+@media (max-width:820px){
+  .app{grid-template-columns:1fr;grid-template-rows:minmax(0,56%) minmax(0,44%)}
+  .stage{grid-row:1}
+  .desk{grid-row:2;border-right:0;border-top:1px solid var(--line);padding-left:max(16px, env(safe-area-inset-left,0px));padding-right:max(16px, env(safe-area-inset-right,0px));padding-block:16px max(24px, env(safe-area-inset-bottom,0px))}
+  .brand h1{font-size:26px}
+  .tabs button{padding:7px 11px;font-size:12px}
+  .tools .btn span{display:none}
+  .hint{display:none}
+  .bar{top:10px;left:10px;right:max(10px, env(safe-area-inset-right,0px))}
+  .views{left:10px;bottom:10px}
+}
+@media (prefers-reduced-motion:reduce){.loading{transition:none}}
+</style>
+
+<div class="app">
+  <aside class="desk" aria-label="Configurazione">
+    <div class="brand">
+      <h1>Showroom Lastre</h1>
+      <p>Scegli la foto di una lastra e guardala posata in cucina, sul camino o in bagno. Ruota e avvicinati per vedere vene e riflessi.</p>
+    </div>
+
+    <section class="sec">
+      <h2>Lastra</h2>
+      <div class="slabs" id="slabs">
+        <button class="slab" data-src="lastre/crema-blocco-1077.jpg" data-polish="70" aria-pressed="true" style="background-image:url(lastre/crema-blocco-1077.jpg)"><span>Crema · blocco 1077</span></button>
+        <button class="slab" data-src="lastre/rosso-lucidato.jpg" data-polish="10" aria-pressed="false" style="background-image:url(lastre/rosso-lucidato.jpg)"><span>Rosso lucidato</span></button>
+        <label class="slab add" for="file">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 5v14M5 12h14"/></svg>
+          Carica foto
+        </label>
+      </div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="preview">
+        <canvas id="prev" width="640" height="352"></canvas>
+        <span class="tag" id="prevTag">Lastra lavorata</span>
+        <button class="btn" id="cmp" type="button" aria-pressed="false">Originale</button>
+      </div>
+    </section>
+
+    <section class="sec">
+      <h2>Lavorazione</h2>
+      <div class="seg" id="finish" role="group" aria-label="Finitura">
+        <button data-v="lucido" aria-pressed="true">Lucidato</button>
+        <button data-v="levigato" aria-pressed="false">Levigato</button>
+        <button data-v="spazzolato" aria-pressed="false">Spazzolato</button>
+      </div>
+      <div class="row"><label for="polish">Effetto lucidatura <output id="polishO">70</output></label><input type="range" id="polish" min="0" max="100" value="70"></div>
+      <div class="row"><label for="bright">Luminosità <output id="brightO">0</output></label><input type="range" id="bright" min="-50" max="50" value="0"></div>
+      <div class="row"><label for="warm">Tono caldo / freddo <output id="warmO">0</output></label><input type="range" id="warm" min="-50" max="50" value="0"></div>
+      <div class="row"><label for="crop">Rifila bordi grezzi <output id="cropO">4%</output></label><input type="range" id="crop" min="0" max="15" value="4"></div>
+      <label class="check"><input type="checkbox" id="ink" checked> Rimuovi scritte a pennarello</label>
+    </section>
+
+    <section class="sec">
+      <h2>Posa</h2>
+      <div class="seg" id="match" role="group" aria-label="Disposizione">
+        <button data-v="book" aria-pressed="true">Book-match</button>
+        <button data-v="cont" aria-pressed="false">Continua</button>
+      </div>
+      <div class="row"><label for="size">Larghezza lastra <output id="sizeO">3,2 m</output></label><input type="range" id="size" min="12" max="50" value="32"></div>
+      <div class="row"><label for="rot">Direzione vena <output id="rotO">0°</output></label><input type="range" id="rot" min="-90" max="90" value="0" step="5"></div>
+      <div class="row"><label for="shift">Sposta taglio <output id="shiftO">0</output></label><input type="range" id="shift" min="0" max="100" value="0"></div>
+    </section>
+
+    <section class="sec">
+      <h2>Ambiente</h2>
+      <div class="row"><label>Ante e legno</label>
+        <div class="sw" id="wood">
+          <button data-v="noce" aria-pressed="true" title="Noce canaletto" style="background:#5b3a26"></button>
+          <button data-v="rovere" aria-pressed="false" title="Rovere naturale" style="background:#b98d5f"></button>
+          <button data-v="crema" aria-pressed="false" title="Laccato crema" style="background:#e9e1d2"></button>
+          <button data-v="terra" aria-pressed="false" title="Laccato terracotta" style="background:#b56a4c"></button>
+          <button data-v="grafite" aria-pressed="false" title="Laccato grafite" style="background:#2b2a29"></button>
+        </div>
+      </div>
+      <div class="row"><label>Pareti</label>
+        <div class="sw" id="wall">
+          <button data-v="#ece6dc" aria-pressed="true" title="Bianco calce" style="background:#ece6dc"></button>
+          <button data-v="#d6c7b0" aria-pressed="false" title="Sabbia" style="background:#d6c7b0"></button>
+          <button data-v="#8e8a84" aria-pressed="false" title="Cemento" style="background:#8e8a84"></button>
+          <button data-v="#3c3936" aria-pressed="false" title="Antracite" style="background:#3c3936"></button>
+        </div>
+      </div>
+      <p class="note">Per i clienti: carica la foto della lastra in luce uniforme e frontale. Le misure sono indicative: la larghezza lastra regola la scala delle vene.</p>
+    </section>
+  </aside>
+
+  <main class="stage">
+    <canvas id="gl"></canvas>
+    <div class="bar">
+      <div class="tabs" id="scenes" role="group" aria-label="Ambiente">
+        <button data-v="cucina" aria-pressed="true">Cucina</button>
+        <button data-v="camino" aria-pressed="false">Camino</button>
+        <button data-v="bagno" aria-pressed="false">Bagno</button>
+      </div>
+      <div class="tools">
+        <button class="btn" id="auto" aria-pressed="true" title="Movimento automatico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/></svg><span>Movimento</span></button>
+        <button class="btn" id="mood" aria-pressed="false" title="Luce serale"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Sera</span></button>
+        <button class="btn primary" id="shot" title="Crea rendering in alta qualità"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="7" width="18" height="13" rx="2"/><circle cx="12" cy="13.5" r="3.5"/><path d="M8 7l1.5-3h5L16 7"/></svg><span>Rendering</span></button>
+      </div>
+    </div>
+    <div class="views" id="views"></div>
+    <div class="hint">Trascina per ruotare · rotella o pizzico per lo zoom · tasto destro per spostare</div>
+    <div class="loading" id="loading">Showroom Lastre<small>Preparazione della scena 3D…</small></div>
+  </main>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="modal-in">
+    <img id="shotImg" alt="Rendering della lastra posata">
+    <div class="row2">
+      <p>Tieni premuto sull'immagine (telefono) o clic destro › Salva immagine per scaricarla.</p>
+      <button class="btn primary" id="closeShot">Chiudi</button>
+    </div>
+  </div>
+</div>
+
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+
+const $ = (s) => document.querySelector(s);
+
+/* ---------------- state ---------------- */
+const S = {
+  img: null, finish: 'lucido', polish: 70, bright: 0, warm: 0, crop: 4, ink: true,
+  match: 'book', size: 3.2, rot: 0, shift: 0,
+  wood: 'noce', wall: '#ece6dc', scene: 'cucina', auto: true, night: false, compare: false,
+};
+
+/* ---------------- renderer ---------------- */
+const canvas = $('#gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1a1715');
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 60);
+camera.position.set(1.6, 1.7, 3.6);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.dampingFactor = 0.07;
+controls.minDistance = 0.6;
+controls.maxDistance = 7.5;
+controls.maxPolarAngle = Math.PI * 0.49;
+controls.minPolarAngle = 0.25;
+controls.minAzimuthAngle = -1.25;
+controls.maxAzimuthAngle = 1.25;
+controls.target.set(0, 1, -1);
+
+/* ---------------- lights ---------------- */
+const hemi = new THREE.HemisphereLight('#fff6ea', '#5a4a3c', 0.35);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight('#fff1dc', 2.4);
+sun.position.set(-5.5, 5, 3.2);
+sun.target.position.set(0.5, 0.6, -1);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 20 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.02;
+scene.add(sun, sun.target);
+
+/* ---------------- procedural textures ---------------- */
+function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function noise1(r, n) { const a = []; for (let i = 0; i < n; i++) a.push(r()); return (x) => { const i = Math.floor(x) % n, f = x - Math.floor(x), t = f * f * (3 - 2 * f); const i0 = (i + n) % n; return a[i0] * (1 - t) + a[(i0 + 1) % n] * t; }; }
+
+function woodCanvas(base, dark, seed = 7, planks = false) {
+  const W = 1024, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d'), id = ctx.createImageData(W, H), d = id.data;
+  const r = rng(seed), n1 = noise1(r, 256), n2 = noise1(r, 256), n3 = noise1(r, 512);
+  const b = new THREE.Color(base), k = new THREE.Color(dark);
+  for (let x = 0; x < W; x++) {
+    const plank = planks ? Math.floor(x / 128) : 0;
+    const po = plank * 37.1;
+    const warp = n1(x * 0.02 + po) * 6;
+    for (let y = 0; y < H; y++) {
+      const yy = y + po * 13;
+      const g = Math.sin((x + warp * 1.5 + n2(yy * 0.003 + po) * 10) * 0.32 + n3(yy * 0.006 + x * 0.01) * 2) * 0.5 + 0.5;
+      const fine = n3(x * 1.7 + yy * 0.002 + po) * 0.22;
+      let t = Math.pow(g, 3) * 0.55 + fine + (planks ? (n1(plank * 3.3) - 0.5) * 0.25 : 0);
+      if (planks && (x % 128 < 2 || ((yy + plank * 211) % 900) < 2)) t = 1.2;
+      t = Math.min(1, Math.max(0, t));
+      const i = (y * W + x) * 4;
+      d[i] = (b.r * (1 - t) + k.r * t) * 255; d[i + 1] = (b.g * (1 - t) + k.g * t) * 255; d[i + 2] = (b.b * (1 - t) + k.b * t) * 255; d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(id, 0, 0);
+  return c;
+}
+function texFrom(canvas, rep = [1, 1]) {
+  const t = new THREE.CanvasTexture(canvas);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+
+const WOODS = {
+  noce: { tex: () => texFrom(woodCanvas('#6a442c', '#2e1a10', 11)), rough: 0.55 },
+  rovere: { tex: () => texFrom(woodCanvas('#c39a6b', '#7e5a37', 23)), rough: 0.6 },
+  crema: { color: '#e9e1d2', rough: 0.42 },
+  terra: { color: '#b56a4c', rough: 0.5 },
+  grafite: { color: '#2b2a29', rough: 0.45 },
+};
+const woodTexCache = {};
+const cabinetMat = new THREE.MeshStandardMaterial({ roughness: 0.55, envMapIntensity: 0.8 });
+const woodMat = new THREE.MeshStandardMaterial({ roughness: 0.55, envMapIntensity: 0.7, map: (woodTexCache.noce = WOODS.noce.tex()) });
+function applyWood(key) {
+  const w = WOODS[key];
+  if (w.tex) { cabinetMat.map = woodTexCache[key] ||= w.tex(); cabinetMat.color.set('#ffffff'); }
+  else { cabinetMat.map = null; cabinetMat.color.set(w.color); }
+  cabinetMat.roughness = w.rough; cabinetMat.needsUpdate = true;
+}
+
+const floorTex = texFrom(woodCanvas('#d9c3a3', '#a88763', 5, true), [5, 5]);
+const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.5, envMapIntensity: 0.6 });
+const wallMat = new THREE.MeshStandardMaterial({ color: S.wall, roughness: 0.95, envMapIntensity: 0.5 });
+const ceilMat = new THREE.MeshStandardMaterial({ color: '#f3efe8', roughness: 1 });
+const steel = new THREE.MeshStandardMaterial({ color: '#d9d6d0', metalness: 1, roughness: 0.22 });
+const brass = new THREE.MeshStandardMaterial({ color: '#c79a55', metalness: 1, roughness: 0.28 });
+const blackMatte = new THREE.MeshStandardMaterial({ color: '#141312', roughness: 0.6 });
+const blackGlass = new THREE.MeshPhysicalMaterial({ color: '#060606', roughness: 0.05, metalness: 0, clearcoat: 1 });
+const ceramic = new THREE.MeshPhysicalMaterial({ color: '#f4f1ec', roughness: 0.12, clearcoat: 0.8 });
+const glow = new THREE.MeshStandardMaterial({ color: '#fff3dd', emissive: '#ffe2b0', emissiveIntensity: 1.4, roughness: 0.4 });
+const microcement = new THREE.MeshStandardMaterial({ color: '#b9b2a8', roughness: 0.75 });
+
+/* ---------------- slab material ---------------- */
+const slabCanvas = document.createElement('canvas');
+const bumpCanvas = document.createElement('canvas');
+slabCanvas.width = bumpCanvas.width = 16; slabCanvas.height = bumpCanvas.height = 16;
+const slabTex = new THREE.CanvasTexture(slabCanvas);
+slabTex.colorSpace = THREE.SRGBColorSpace;
+slabTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+const slabMat = new THREE.MeshPhysicalMaterial({ map: slabTex, bumpMap: bumpTex, bumpScale: 0.4, roughness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 });
+let slabAspect = 2;
+
+function applyFinish() {
+  const f = { lucido: [0.12, 1, 0.03, 0.15], levigato: [0.5, 0.15, 0.3, 0.5], spazzolato: [0.68, 0, 0.5, 2.2] }[S.finish];
+  slabMat.roughness = f[0]; slabMat.clearcoat = f[1]; slabMat.clearcoatRoughness = f[2]; slabMat.bumpScale = f[3];
+  slabMat.needsUpdate = true;
+}
+function applySlabTransform() {
+  const H = S.size / slabAspect;
+  for (const t of [slabTex, bumpTex]) {
+    t.wrapS = t.wrapT = S.match === 'book' ? THREE.MirroredRepeatWrapping : THREE.RepeatWrapping;
+    t.needsUpdate = true;
+  }
+  const a = THREE.MathUtils.degToRad(S.rot), c = Math.cos(a), s = Math.sin(a);
+  // book-match seam on the vertical centre line, never a horizontal seam
+  const horizU = Math.abs(c) >= Math.abs(s), uOff = horizU ? 1 : 0.5, vOff = horizU ? 0.5 : 1;
+  for (const k in scenes) {
+    const [cx, cy] = scenes[k].center;
+    for (const m of scenes[k].slabs) {
+      const base = m.userData.base, uv = m.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) {
+        const x = base[i * 2] - cx, y = base[i * 2 + 1] - cy;
+        uv.setXY(i, (c * x - s * y) / S.size + uOff + (horizU ? S.shift / 100 : 0), (s * x + c * y) / H + vOff + (horizU ? 0 : S.shift / 100));
+      }
+      uv.needsUpdate = true;
+    }
+  }
+}
+
+/* world-space UVs in metres so veins run continuously across top, backsplash and edges */
+function slabGeo(w, h, d, x, y, z, unfold) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(x, y, z);
+  const p = g.attributes.position, n = g.attributes.normal, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const px = p.getX(i), py = p.getY(i), pz = p.getZ(i);
+    const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    let u, v;
+    if (ay >= ax && ay >= az) { u = px; v = -pz; }
+    else if (az >= ax) { u = px; v = py; }
+    else if (unfold) { u = px + Math.sign(n.getX(i)) * (unfold - py); v = -pz; }
+    else { u = -pz * Math.sign(n.getX(i)) + px; v = py; }
+    uv.setXY(i, u, v);
+  }
+  g.userData.base = Float32Array.from(uv.array);
+  return g;
+}
+function slab(group, w, h, d, x, y, z, unfold) {
+  const m = new THREE.Mesh(slabGeo(w, h, d, x, y, z, unfold), slabMat);
+  m.userData.base = m.geometry.userData.base;
+  (group.userData.slabs ||= []).push(m);
+  m.castShadow = m.receiveShadow = true; group.add(m); return m;
+}
+function box(group, mat, w, h, d, x, y, z, opts = {}) {
+  const g = opts.r ? new RoundedBoxGeometry(w, h, d, 3, opts.r) : new THREE.BoxGeometry(w, h, d);
+  const m = new THREE.Mesh(g, mat); m.position.set(x, y, z);
+  m.castShadow = opts.cast !== false; m.receiveShadow = true; group.add(m); return m;
+}
+function lathe(group, mat, pts, x, y, z, seg = 48) {
+  const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([a, b]) => new THREE.Vector2(a, b)), seg), mat);
+  m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; group.add(m); return m;
+}
+
+/* ---------------- room ---------------- */
+function room(group, W, D, H = 2.8, opts = {}) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D + 4), opts.floor || floorMat);
+  floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, -2 + (D + 4) / 2 - 0.0); floor.receiveShadow = true; group.add(floor);
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallMat); back.position.set(0, H / 2, -2); back.receiveShadow = true; group.add(back);
+  const left = new THREE.Mesh(new THREE.PlaneGeometry(D + 2, H), wallMat); left.rotation.y = Math.PI / 2; left.position.set(-W / 2, H / 2, -2 + (D + 2) / 2); left.receiveShadow = true; group.add(left);
+  const right = new THREE.Mesh(new THREE.PlaneGeometry(D + 2, H), wallMat); right.rotation.y = -Math.PI / 2; right.position.set(W / 2, H / 2, -2 + (D + 2) / 2); right.receiveShadow = true; group.add(right);
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallMat); front.rotation.y = Math.PI; front.position.set(0, H / 2, -2 + D + 2); group.add(front);
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D + 2), ceilMat); ceil.rotation.x = Math.PI / 2; ceil.position.set(0, H, -2 + (D + 2) / 2); group.add(ceil);
+  // window on left wall: bright pane + frame
+  const win = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.1), new THREE.MeshBasicMaterial({ color: '#fff8ee' }));
+  win.rotation.y = Math.PI / 2; win.position.set(-W / 2 + 0.01, 1.25, 0.6); group.add(win);
+  const fr = new THREE.MeshStandardMaterial({ color: '#2a2724', roughness: 0.5 });
+  for (const zz of [-0.3, 0.6, 1.5]) box(group, fr, 0.04, 2.1, 0.04, -W / 2 + 0.03, 1.25, zz, { cast: false });
+  for (const yy of [0.2, 2.3]) box(group, fr, 0.04, 0.04, 1.84, -W / 2 + 0.03, yy, 0.6, { cast: false });
+  return { win };
+}
+
+function pendant(group, x, z, y = 1.75, kind = 'globe') {
+  box(group, blackMatte, 0.008, 2.8 - y - 0.1, 0.008, x, (2.8 + y + 0.1) / 2, z, { cast: false });
+  let shade;
+  if (kind === 'globe') {
+    box(group, blackMatte, 0.03, 0.22, 0.03, x, y + 0.2, z);
+    shade = new THREE.Mesh(new THREE.SphereGeometry(0.11, 32, 24), glow);
+    shade.position.set(x, y, z);
+  } else {
+    shade = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.32, 32), new THREE.MeshPhysicalMaterial({ color: '#d8d4cc', roughness: 0.1, transmission: 0, transparent: true, opacity: 0.35 }));
+    shade.position.set(x, y, z);
+    const fil = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.26, 12), glow); fil.position.set(x, y, z); group.add(fil);
+  }
+  group.add(shade);
+  const L = new THREE.PointLight('#ffcf94', 0, 4.5, 2); L.position.set(x, y - 0.05, z); group.add(L);
+  return L;
+}
+
+function stool(group, x, z, mat) {
+  lathe(group, mat, [[0, 0.74], [0.19, 0.74], [0.2, 0.755], [0.19, 0.775], [0, 0.78]], x, 0, z);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.78, 12), mat);
+    leg.position.set(x + Math.cos(a) * 0.12, 0.38, z + Math.sin(a) * 0.12);
+    leg.rotation.set(Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12);
+    leg.castShadow = true; group.add(leg);
+  }
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.01, 8, 40), mat); ring.rotation.x = Math.PI / 2; ring.position.set(x, 0.28, z); group.add(ring);
+}
+function faucet(group, x, y, z, mat, dir = 1) {
+  lathe(group, mat, [[0, 0], [0.028, 0], [0.026, 0.02], [0.016, 0.03], [0.016, 0.1], [0, 0.1]], x, y, z, 24);
+  const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0.1, 0), new THREE.Vector3(0, 0.3, 0), new THREE.Vector3(0, 0.38, 0.06 * dir), new THREE.Vector3(0, 0.34, 0.16 * dir), new THREE.Vector3(0, 0.26, 0.2 * dir)]);
+  const t = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, 0.012, 16, false), mat); t.position.set(x, y, z); t.castShadow = true; group.add(t);
+}
+function plant(group, x, z, s = 1) {
+  lathe(group, new THREE.MeshStandardMaterial({ color: '#8d877e', roughness: 0.9 }), [[0, 0], [0.16, 0], [0.2, 0.42], [0.21, 0.44], [0, 0.44]].map(([a, b]) => [a * s, b * s]), x, 0, z);
+  const leaf = new THREE.MeshStandardMaterial({ color: '#3f5f32', roughness: 0.6, side: THREE.DoubleSide });
+  const shape = new THREE.Shape(); shape.moveTo(0, 0); shape.quadraticCurveTo(0.13, 0.25, 0, 0.62); shape.quadraticCurveTo(-0.13, 0.25, 0, 0);
+  const g = new THREE.ShapeGeometry(shape, 12);
+  const r = rng(3);
+  for (let i = 0; i < 13; i++) {
+    const m = new THREE.Mesh(g, leaf); const a = i * 2.4; const tilt = 0.3 + r() * 0.6;
+    m.position.set(x, 0.42 * s + r() * 0.5 * s, z); m.rotation.set(0, a, 0); m.rotateX(-tilt); m.scale.setScalar(s * (0.8 + r() * 0.5));
+    m.castShadow = true; group.add(m);
+  }
+}
+
+/* ---------------- scenes ---------------- */
+const scenes = {};
+const lamps = [];
+
+function buildKitchen() {
+  const g = new THREE.Group();
+  room(g, 7, 5);
+  // tall unit + base run along back wall
+  const z0 = -2, dep = 0.62, len = 4.4, x0 = -0.3;
+  box(g, blackMatte, len, 0.1, dep - 0.06, x0, 0.05, z0 + dep / 2 - 0.03, { cast: false }); // plinth
+  box(g, cabinetMat, len, 0.78, dep - 0.02, x0, 0.49, z0 + dep / 2 - 0.01);
+  const doors = 6, dw = len / doors;
+  for (let i = 0; i < doors; i++) box(g, cabinetMat, dw - 0.006, 0.77, 0.02, x0 - len / 2 + dw * (i + 0.5), 0.49, z0 + dep, {});
+  slab(g, len, 0.04, dep + 0.02, x0, 0.9, z0 + dep / 2 + 0.01); // countertop
+  slab(g, len, 0.72, 0.02, x0, 0.92 + 0.36, z0 + 0.01); // backsplash
+  // wall units
+  box(g, cabinetMat, len, 0.72, 0.36, x0, 1.64 + 0.36, z0 + 0.18);
+  for (let i = 0; i < doors; i++) box(g, cabinetMat, dw - 0.006, 0.71, 0.02, x0 - len / 2 + dw * (i + 0.5), 2.0, z0 + 0.37);
+  // under-cabinet light strip
+  const strip = box(g, glow, len - 0.1, 0.01, 0.02, x0, 1.635, z0 + 0.3, { cast: false });
+  // tall column right
+  box(g, cabinetMat, 0.7, 2.6, 0.64, x0 + len / 2 + 0.36, 1.3, z0 + 0.32);
+  box(g, cabinetMat, 0.68, 2.58, 0.02, x0 + len / 2 + 0.36, 1.3, z0 + 0.65);
+  // sink + cooktop
+  box(g, new THREE.MeshStandardMaterial({ color: '#2a2a2a', metalness: 0.6, roughness: 0.35 }), 0.62, 0.005, 0.4, x0 - 1.1, 0.921, z0 + 0.33, { cast: false });
+  faucet(g, x0 - 1.1, 0.92, z0 + 0.1, brass);
+  box(g, blackGlass, 0.78, 0.006, 0.5, x0 + 0.9, 0.923, z0 + 0.33, { cast: false });
+  // island with waterfall ends
+  const iw = 2.6, id = 1.0, ih = 0.92, it = 0.06, iz = 0.35, ix = -0.2;
+  box(g, cabinetMat, iw - 0.12, ih - it - 0.08, id - 0.1, ix, (ih - it) / 2 + 0.04, iz);
+  slab(g, iw, it, id, ix, ih - it / 2, iz);
+  slab(g, it, ih - it, id, ix - iw / 2 + it / 2, (ih - it) / 2, iz, ih);
+  slab(g, it, ih - it, id, ix + iw / 2 - it / 2, (ih - it) / 2, iz, ih);
+  // props
+  lathe(g, blackMatte, [[0, 0], [0.06, 0], [0.075, 0.08], [0.07, 0.16], [0.05, 0.2], [0.055, 0.23], [0, 0.23]], ix - 0.1, ih, iz - 0.05);
+  lathe(g, blackMatte, [[0, 0], [0.05, 0], [0.11, 0.06], [0.105, 0.065], [0.045, 0.008], [0, 0.008]], ix + 0.25, ih, iz + 0.05);
+  const fruit = new THREE.MeshStandardMaterial({ color: '#d9805a', roughness: 0.45 });
+  lathe(g, ceramic, [[0, 0], [0.07, 0], [0.07, 0.05], [0.16, 0.09], [0.155, 0.095], [0, 0.03]], ix - 0.85, ih, iz + 0.1);
+  for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 16), fruit); s.position.set(ix - 0.85 + Math.cos(i * 1.3) * 0.07, ih + 0.13 + (i > 3 ? 0.05 : 0), iz + 0.1 + Math.sin(i * 1.3) * 0.07); s.castShadow = true; g.add(s); }
+  lathe(g, new THREE.MeshStandardMaterial({ color: '#1b1210', roughness: 0.2 }), [[0, 0], [0.035, 0], [0.035, 0.22], [0.012, 0.27], [0.012, 0.31], [0, 0.31]], x0 + 1.75, 0.92, z0 + 0.2);
+  lathe(g, new THREE.MeshStandardMaterial({ color: '#1b1210', roughness: 0.2 }), [[0, 0], [0.035, 0], [0.035, 0.22], [0.012, 0.27], [0.012, 0.31], [0, 0.31]], x0 + 1.86, 0.92, z0 + 0.22);
+  box(g, woodMat, 0.32, 0.42, 0.02, x0 + 2.0, 1.13, z0 + 0.06, { r: 0.008 });
+  // stools
+  const stoolMat = woodMat;
+  for (const sx of [-0.7, 0.3]) stool(g, ix + sx, iz + 0.78, stoolMat);
+  // pendants
+  for (const px of [-0.75, 0.35]) lamps.push(pendant(g, ix + px, iz, 1.72, 'tube'));
+  plant(g, 2.9, 0.4, 1.1);
+  return { group: g, center: [-0.3, 1.0], rot: 0, views: [
+    { name: 'Panoramica', pos: [2.3, 1.75, 3.9], target: [-0.2, 0.95, -0.9] },
+    { name: 'Isola', pos: [-2.2, 1.35, 2.1], target: [-0.2, 0.8, 0.2] },
+    { name: 'Paraschizzi', pos: [0.2, 1.45, 0.4], target: [-0.6, 1.15, -2] },
+    { name: 'Dettaglio bordo', pos: [-1.95, 1.1, 1.35], target: [-1.45, 0.75, 0.6] },
+  ] };
+}
+
+function buildFireplace() {
+  const g = new THREE.Group();
+  room(g, 7, 5);
+  // cornice moulding
+  box(g, ceilMat, 7, 0.1, 0.08, 0, 2.74, -1.96, { cast: false });
+  // chimney breast clad in slab
+  const bw = 2.1, bd = 0.42, bh = 2.68, bx = -0.9, bz = -2 + bd / 2;
+  slab(g, bw, bh, bd, bx, bh / 2, bz);
+  // stepped surround
+  slab(g, 1.6, 1.15, 0.08, bx, 0.575, bz + bd / 2 + 0.04);
+  slab(g, 1.4, 1.02, 0.06, bx, 0.51, bz + bd / 2 + 0.1);
+  // firebox opening
+  box(g, new THREE.MeshStandardMaterial({ color: '#0b0a09', roughness: 0.95 }), 1.0, 0.72, 0.1, bx, 0.42, bz + bd / 2 + 0.09, { cast: false });
+  slab(g, 1.8, 0.06, 0.55, bx, 0.03, bz + bd / 2 + 0.2); // hearth
+  // logs & fire
+  const logM = new THREE.MeshStandardMaterial({ color: '#4a3324', roughness: 0.9 });
+  for (const [lx, ly, rz] of [[-0.15, 0.17, 0.3], [0.12, 0.17, -0.25], [0, 0.26, 0.05]]) {
+    const l = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.6, 14), logM);
+    l.rotation.set(0, rz, Math.PI / 2); l.position.set(bx + lx, ly, bz + bd / 2 + 0.12); g.add(l);
+  }
+  const flameM = new THREE.MeshBasicMaterial({ color: '#ff8a3a', transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const flames = [];
+  for (let i = 0; i < 5; i++) { const f = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.28, 12), flameM); f.position.set(bx - 0.2 + i * 0.1, 0.42, bz + bd / 2 + 0.12); g.add(f); flames.push(f); }
+  const fireL = new THREE.PointLight('#ff8a3a', 0, 4, 2); fireL.position.set(bx, 0.45, bz + bd / 2 + 0.35); g.add(fireL);
+  fireFx = { flames, fireL, flameM };
+  // walnut panelling right
+  box(g, cabinetMat, 1.9, 2.68, 0.1, bx + bw / 2 + 0.98, 1.34, -1.95);
+  box(g, blackMatte, 0.01, 2.6, 0.005, bx + bw / 2 + 0.98, 1.34, -1.899, { cast: false });
+  // rug
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.3), new THREE.MeshStandardMaterial({ color: '#e7e0d4', roughness: 1 }));
+  rug.rotation.x = -Math.PI / 2; rug.position.set(-0.4, 0.004, 0.55); rug.receiveShadow = true; g.add(rug);
+  // coffee table
+  box(g, woodMat, 0.9, 0.36, 0.9, -0.55, 0.18, 0.75, { r: 0.01 });
+  lathe(g, new THREE.MeshStandardMaterial({ color: '#6d4a35', roughness: 0.5 }), [[0, 0], [0.05, 0], [0.075, 0.08], [0.04, 0.17], [0.03, 0.2], [0, 0.2]], -0.6, 0.36, 0.7);
+  // velvet armchairs
+  const velvet = new THREE.MeshPhysicalMaterial({ color: '#8f6a22', roughness: 0.9, sheen: 0.8, sheenColor: new THREE.Color('#d9b45e'), sheenRoughness: 0.5 });
+  for (const [cx, cz, ry] of [[1.05, 0.6, -0.9], [1.3, 1.65, -1.3]]) {
+    const c = new THREE.Group();
+    box(c, velvet, 0.78, 0.2, 0.72, 0, 0.34, 0, { r: 0.09 });
+    const back = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.1, 18, 40, Math.PI * 1.15), velvet);
+    back.rotation.x = Math.PI / 2; back.rotation.z = Math.PI * 0.92; back.scale.set(1, 1, 2.2); back.position.set(0, 0.48, 0.02);
+    back.castShadow = true; c.add(back);
+    box(c, velvet, 0.72, 0.24, 0.66, 0, 0.18, 0.02, { r: 0.1 });
+    for (const [a, b] of [[-0.28, -0.25], [0.28, -0.25], [-0.28, 0.25], [0.28, 0.25]]) { const l = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.012, 0.08, 10), woodMat); l.position.set(a, 0.03, b); c.add(l); }
+    c.position.set(cx, 0, cz); c.rotation.y = ry; g.add(c);
+  }
+  // leather sofa
+  const leather = new THREE.MeshPhysicalMaterial({ color: '#4a2a1a', roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.5 });
+  const sofa = new THREE.Group();
+  box(sofa, leather, 0.95, 0.42, 2.1, 0, 0.21, 0, { r: 0.07 });
+  box(sofa, leather, 0.25, 0.42, 2.1, -0.38, 0.6, 0, { r: 0.08 });
+  box(sofa, leather, 0.95, 0.24, 0.2, 0, 0.53, 0.97, { r: 0.08 });
+  box(sofa, leather, 0.95, 0.24, 0.2, 0, 0.53, -0.97, { r: 0.08 });
+  sofa.position.set(-2.4, 0, 0.75); g.add(sofa);
+  lamps.push(pendant(g, 0.55, 0.0, 1.85), pendant(g, 1.05, 0.35, 1.6));
+  plant(g, 2.85, -1.4, 1.5);
+  return { group: g, center: [-0.9, 1.34], rot: 90, views: [
+    { name: 'Panoramica', pos: [1.9, 1.55, 4.0], target: [-0.5, 1.1, -1.2] },
+    { name: 'Camino', pos: [-0.9, 1.3, 1.5], target: [-0.9, 1.2, -1.6] },
+    { name: 'Laterale', pos: [-2.6, 1.6, 1.8], target: [-0.6, 1.0, -1.4] },
+    { name: 'Dettaglio vena', pos: [-0.4, 1.9, -0.95], target: [-1.0, 1.9, -1.8] },
+  ] };
+}
+
+function buildBath() {
+  const g = new THREE.Group();
+  room(g, 6, 4, 2.8, { floor: microcement });
+  // full-height slab wall behind vanity (bookmatch shows here)
+  slab(g, 3.4, 2.8, 0.02, -0.5, 1.4, -1.99);
+  // floating vanity
+  slab(g, 1.7, 0.12, 0.52, -0.5, 0.86, -1.72);
+  box(g, cabinetMat, 1.6, 0.28, 0.48, -0.5, 0.66, -1.74);
+  box(g, blackMatte, 1.2, 0.012, 0.01, -0.5, 0.75, -1.495, { cast: false });
+  // vessel basin + wall spout
+  lathe(g, ceramic, [[0, 0], [0.14, 0], [0.2, 0.04], [0.23, 0.12], [0.225, 0.13], [0.19, 0.05], [0, 0.03]], -0.5, 0.92, -1.72, 64);
+  const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.2, 16), brass); sp.rotation.x = Math.PI / 2; sp.position.set(-0.5, 1.2, -1.88); g.add(sp);
+  lathe(g, brass, [[0, 0], [0.03, 0], [0.03, 0.01], [0, 0.01]], -0.5, 1.2, -1.98).rotation.x = Math.PI / 2;
+  // round mirror with brass ring
+  const mir = new Reflector(new THREE.CircleGeometry(0.42, 64), { textureWidth: 1024, textureHeight: 1024, color: '#9a9d9e' });
+  mir.position.set(-0.5, 1.75, -1.965); g.add(mir);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.425, 0.012, 12, 96), brass); ring.position.set(-0.5, 1.75, -1.96); g.add(ring);
+  // sconces
+  for (const sx of [-1.12, 0.12]) { box(g, brass, 0.03, 0.18, 0.06, -0.5 + (sx + 0.5) , 1.75, -1.94); const b = new THREE.Mesh(new THREE.SphereGeometry(0.06, 24, 16), glow); b.position.set(sx, 1.75, -1.87); g.add(b); const L = new THREE.PointLight('#ffd6a0', 0, 3, 2); L.position.set(sx, 1.75, -1.75); g.add(L); lamps.push(L); }
+  // freestanding tub
+  const tubG = new RoundedBoxGeometry(1.7, 0.56, 0.78, 6, 0.26);
+  const tub = new THREE.Mesh(tubG, ceramic); tub.position.set(1.65, 0.28, -0.95); tub.castShadow = tub.receiveShadow = true; g.add(tub);
+  const water = new THREE.Mesh(new RoundedBoxGeometry(1.5, 0.02, 0.6, 4, 0.01), new THREE.MeshPhysicalMaterial({ color: '#cfd8d6', roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.8 }));
+  water.position.set(1.65, 0.5, -0.95); g.add(water);
+  faucet(g, 2.6, 0, -0.95, brass, -1);
+  // towel stool + plant
+  box(g, woodMat, 0.4, 0.45, 0.4, 0.75, 0.225, -0.3, { r: 0.02 });
+  box(g, new THREE.MeshStandardMaterial({ color: '#efe9df', roughness: 1 }), 0.32, 0.08, 0.3, 0.75, 0.49, -0.3, { r: 0.03 });
+  plant(g, -2.5, -1.5, 1.3);
+  return { group: g, center: [-0.5, 1.4], rot: 90, views: [
+    { name: 'Panoramica', pos: [1.7, 1.6, 3.2], target: [-0.2, 1.15, -1.5] },
+    { name: 'Lavabo', pos: [-0.3, 1.35, 0.4], target: [-0.5, 1.05, -1.8] },
+    { name: 'Parete', pos: [-2.0, 1.5, 1.4], target: [-0.4, 1.4, -2] },
+    { name: 'Vasca', pos: [0.2, 1.2, 0.9], target: [1.5, 0.5, -1.1] },
+  ] };
+}
+
+let fireFx = null;
+scenes.cucina = buildKitchen();
+scenes.camino = buildFireplace();
+scenes.bagno = buildBath();
+for (const k in scenes) { scenes[k].slabs = scenes[k].group.userData.slabs; scene.add(scenes[k].group); scenes[k].group.visible = k === S.scene; }
+
+/* ---------------- slab image processing ---------------- */
+const work = document.createElement('canvas');
+function loadImage(src) {
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+}
+
+function processSlab() {
+  const img = S.img; if (!img) return;
+  const c = S.crop / 100;
+  const sx = img.naturalWidth * c, sy = img.naturalHeight * c;
+  const sw = img.naturalWidth * (1 - 2 * c), sh = img.naturalHeight * (1 - 2 * c);
+  const sc = Math.min(1, 2048 / Math.max(sw, sh));
+  const W = Math.round(sw * sc), H = Math.round(sh * sc);
+  work.width = W; work.height = H;
+  const ctx = work.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
+  const id = ctx.getImageData(0, 0, W, H), d = id.data;
+  if (S.ink) removeInk(d, W, H);
+  polish(d, W, H);
+  ctx.putImageData(id, 0, 0);
+
+  // write colour texture
+  slabCanvas.width = W; slabCanvas.height = H;
+  slabCanvas.getContext('2d').drawImage(work, 0, 0);
+  // bump: luminance, half-res, contrast stretched
+  const bw = Math.round(W / 2), bh = Math.round(H / 2);
+  bumpCanvas.width = bw; bumpCanvas.height = bh;
+  const bctx = bumpCanvas.getContext('2d', { willReadFrequently: true });
+  bctx.filter = 'grayscale(1) contrast(1.6)';
+  bctx.drawImage(work, 0, 0, bw, bh);
+  slabAspect = W / H;
+  slabTex.dispose(); bumpTex.dispose();
+  slabTex.image = slabCanvas; bumpTex.image = bumpCanvas;
+  slabTex.needsUpdate = bumpTex.needsUpdate = true;
+  applySlabTransform();
+  drawPreview();
+}
+
+function removeInk(d, W, H) {
+  const N = W * H, mask = new Uint8Array(N);
+  for (let i = 0, p = 0; i < N; i++, p += 4) {
+    const r = d[p], g = d[p + 1], b = d[p + 2];
+    if ((b - r) + (b - g) > -40 && (r + g + b) < 600 && b > r - 6) mask[i] = 1;
+  }
+  // dilate twice (8-neighbour)
+  for (let pass = 0; pass < 3; pass++) {
+    const m2 = mask.slice();
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = y * W + x; if (mask[i]) continue;
+      if (mask[i - 1] || mask[i + 1] || mask[i - W] || mask[i + W] || mask[i - W - 1] || mask[i + W + 1]) m2[i] = 1;
+    }
+    mask.set(m2);
+  }
+  // onion-peel fill from the boundary inwards
+  let todo = []; for (let i = 0; i < N; i++) if (mask[i]) todo.push(i);
+  let guard = 0;
+  while (todo.length && guard++ < 200) {
+    const next = [], fill = [];
+    for (const i of todo) {
+      const x = i % W, y = (i / W) | 0; let r = 0, g = 0, b = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const j = yy * W + xx; if (mask[j]) continue; const q = j * 4; r += d[q]; g += d[q + 1]; b += d[q + 2]; n++;
+      }
+      if (n >= 2) fill.push(i, r / n, g / n, b / n); else next.push(i);
+    }
+    for (let k = 0; k < fill.length; k += 4) {
+      const i = fill[k], q = i * 4, jit = (Math.random() - 0.5) * 6;
+      d[q] = fill[k + 1] + jit; d[q + 1] = fill[k + 2] + jit; d[q + 2] = fill[k + 3] + jit; mask[i] = 0;
+    }
+    if (!fill.length) break;
+    todo = next;
+  }
+}
+
+function polish(d, W, H) {
+  const a = S.polish / 100, br = S.bright / 100, wm = S.warm / 100;
+  // luminance percentiles for a levels stretch
+  const hist = new Uint32Array(256); let cnt = 0;
+  for (let p = 0; p < d.length; p += 4 * 7) { hist[(d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114) | 0]++; cnt++; }
+  let acc = 0, lo = 0, hi = 255;
+  for (let i = 0; i < 256; i++) { acc += hist[i]; if (acc > cnt * 0.01) { lo = i; break; } }
+  acc = 0; for (let i = 255; i >= 0; i--) { acc += hist[i]; if (acc > cnt * 0.005) { hi = i; break; } }
+  const span = Math.max(20, hi - lo);
+  const gamma = 1 + 0.18 * a, sat = 1 + 0.4 * a, con = 1 + 0.2 * a;
+  const lut = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let v = i / 255;
+    const s = Math.min(1, Math.max(0, (i - lo) / span));
+    v = v * (1 - a) + s * a;                 // levels
+    v = Math.pow(v, gamma);                   // wet / polished depth
+    v = 0.5 + (v - 0.5) * con;                // contrast
+    v += br * 0.35;
+    lut[i] = Math.min(1, Math.max(0, v)) * 255;
+  }
+  for (let p = 0; p < d.length; p += 4) {
+    const L0 = d[p] * 0.299 + d[p + 1] * 0.587 + d[p + 2] * 0.114;
+    const f = lut[Math.min(255, L0 | 0)] / Math.max(1, L0);
+    let r = d[p] * f, g = d[p + 1] * f, b = d[p + 2] * f;
+    const L = r * 0.299 + g * 0.587 + b * 0.114;
+    r = L + (r - L) * sat; g = L + (g - L) * sat; b = L + (b - L) * sat;
+    r += wm * 22; b -= wm * 22; g += wm * 5;
+    d[p] = r; d[p + 1] = g; d[p + 2] = b;
+  }
+}
+
+const prev = $('#prev'), pctx = prev.getContext('2d');
+function drawPreview() {
+  const src = S.compare ? S.img : work;
+  if (!src) return;
+  const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+  prev.width = 640; prev.height = Math.round(640 * h / w);
+  pctx.drawImage(src, 0, 0, prev.width, prev.height);
+  $('#prevTag').textContent = S.compare ? 'Foto originale' : 'Lastra lavorata';
+}
+
+let procT = 0;
+function scheduleProcess() { clearTimeout(procT); procT = setTimeout(processSlab, 90); }
+
+/* ---------------- views / camera ---------------- */
+let tween = null;
+function goView(v) {
+  tween = { t0: performance.now(), d: 1100, p0: camera.position.clone(), q0: controls.target.clone(), p1: new THREE.Vector3(...v.pos), q1: new THREE.Vector3(...v.target) };
+}
+function renderViews() {
+  const box = $('#views'); box.innerHTML = '';
+  for (const v of scenes[S.scene].views) {
+    const b = document.createElement('button'); b.textContent = v.name; b.onclick = () => { setAuto(false); goView(v); }; box.appendChild(b);
+  }
+}
+
+/* ---------------- mood ---------------- */
+function applyMood() {
+  const n = S.night;
+  sun.intensity = n ? 0.25 : 2.4; sun.color.set(n ? '#9fb2d6' : '#fff1dc');
+  hemi.intensity = n ? 0.08 : 0.35;
+  renderer.toneMappingExposure = n ? 1.15 : 1.0;
+  for (const L of lamps) L.intensity = n ? 3.2 : 0.35;
+  glow.emissiveIntensity = n ? 3 : 1.2;
+  for (const k in scenes) scenes[k].group.traverse((o) => { if (o.material && o.material.isMeshBasicMaterial && !o.material.transparent) o.material.color.set(n ? '#1d2638' : '#fff8ee'); });
+  slabMat.envMapIntensity = n ? 0.35 : 1.1;
+  cabinetMat.envMapIntensity = n ? 0.3 : 0.8;
+  wallMat.envMapIntensity = floorMat.envMapIntensity = n ? 0.2 : 0.55;
+}
+
+/* ---------------- loop ---------------- */
+let autoDir = 1;
+const sph = new THREE.Spherical(), tmp = new THREE.Vector3();
+const clock = new THREE.Clock();
+function setAuto(on) { S.auto = on; $('#auto').setAttribute('aria-pressed', on); }
+controls.addEventListener('start', () => { tween = null; setAuto(false); });
+
+function resize() {
+  const r = canvas.parentElement.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / Math.max(1, r.height);
+  camera.fov = camera.aspect < 0.9 ? 58 : 42;
+  camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(canvas.parentElement);
+
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame() {
+  const dt = Math.min(0.05, clock.getDelta()), t = clock.elapsedTime;
+  if (tween) {
+    const k = Math.min(1, (performance.now() - tween.t0) / tween.d), e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2;
+    camera.position.lerpVectors(tween.p0, tween.p1, e); controls.target.lerpVectors(tween.q0, tween.q1, e);
+    if (k >= 1) tween = null;
+  } else if (S.auto && !reduceMotion) {
+    tmp.copy(camera.position).sub(controls.target); sph.setFromVector3(tmp);
+    sph.theta += autoDir * dt * 0.12;
+    if (sph.theta > 0.75) autoDir = -1; if (sph.theta < -0.75) autoDir = 1;
+    tmp.setFromSpherical(sph); camera.position.copy(controls.target).add(tmp);
+  }
+  if (fireFx) {
+    const on = S.night || S.scene === 'camino';
+    fireFx.flameM.opacity = on ? 0.45 : 0;
+    fireFx.fireL.intensity = on ? (S.night ? 2.6 : 0.9) * (0.85 + Math.sin(t * 13) * 0.08 + Math.sin(t * 7.3) * 0.07) : 0;
+    fireFx.flames.forEach((f, i) => { f.scale.y = 0.8 + Math.sin(t * 9 + i * 1.7) * 0.25; f.scale.x = 1 + Math.sin(t * 6 + i) * 0.1; });
+  }
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- UI wiring ---------------- */
+function segGroup(sel, cb) {
+  const el = $(sel);
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    el.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b));
+    cb(b.dataset.v);
+  });
+}
+segGroup('#finish', (v) => { S.finish = v; applyFinish(); });
+segGroup('#match', (v) => { S.match = v; applySlabTransform(); });
+segGroup('#wood', (v) => { S.wood = v; applyWood(v); });
+segGroup('#wall', (v) => { S.wall = v; wallMat.color.set(v); });
+segGroup('#scenes', (v) => {
+  S.scene = v; for (const k in scenes) scenes[k].group.visible = k === v;
+  setRot(scenes[v].rot);
+  renderViews(); goView(scenes[v].views[0]);
+});
+function setRot(r) { S.rot = r; $('#rot').value = r; $('#rotO').textContent = r + '°'; applySlabTransform(); }
+
+function slider(id, key, fmt, after) {
+  const el = $('#' + id), out = $('#' + id + 'O');
+  const upd = () => { S[key] = key === 'size' ? el.value / 10 : +el.value; out.textContent = fmt(+el.value); after(); };
+  el.addEventListener('input', upd);
+}
+slider('polish', 'polish', (v) => v, scheduleProcess);
+slider('bright', 'bright', (v) => (v > 0 ? '+' : '') + v, scheduleProcess);
+slider('warm', 'warm', (v) => (v > 0 ? '+' + v + ' caldo' : v < 0 ? v + ' freddo' : '0'), scheduleProcess);
+slider('crop', 'crop', (v) => v + '%', scheduleProcess);
+slider('size', 'size', (v) => (v / 10).toFixed(1).replace('.', ',') + ' m', applySlabTransform);
+slider('rot', 'rot', (v) => v + '°', applySlabTransform);
+slider('shift', 'shift', (v) => v, applySlabTransform);
+$('#ink').addEventListener('change', (e) => { S.ink = e.target.checked; scheduleProcess(); });
+$('#cmp').addEventListener('click', (e) => { S.compare = !S.compare; e.currentTarget.setAttribute('aria-pressed', S.compare); e.currentTarget.textContent = S.compare ? 'Lavorata' : 'Originale'; drawPreview(); });
+
+async function useSlab(src) {
+  S.img = await loadImage(src);
+  processSlab();
+}
+$('#slabs').addEventListener('click', (e) => {
+  const b = e.target.closest('button.slab'); if (!b) return;
+  $('#slabs').querySelectorAll('button.slab').forEach((x) => x.setAttribute('aria-pressed', x === b));
+  setPolish(+(b.dataset.polish || 40));
+  useSlab(b.dataset.src);
+});
+function setPolish(v) { S.polish = v; $('#polish').value = v; $('#polishO').textContent = v; }
+$('#file').addEventListener('change', (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f);
+  const btn = document.createElement('button');
+  btn.className = 'slab'; btn.dataset.src = url; btn.dataset.polish = 40; setPolish(40); btn.style.backgroundImage = `url(${url})`;
+  btn.innerHTML = '<span></span>'; btn.firstChild.textContent = f.name.replace(/\.[^.]+$/, '').slice(0, 22);
+  const add = $('#slabs .add'); add.before(btn);
+  $('#slabs').querySelectorAll('button.slab').forEach((x) => x.setAttribute('aria-pressed', x === btn));
+  useSlab(url);
+  e.target.value = '';
+});
+
+$('#auto').addEventListener('click', () => { tween = null; setAuto(!S.auto); });
+$('#mood').addEventListener('click', (e) => { S.night = !S.night; e.currentTarget.setAttribute('aria-pressed', S.night); e.currentTarget.querySelector('span').textContent = S.night ? 'Giorno' : 'Sera'; applyMood(); });
+
+$('#shot').addEventListener('click', () => {
+  const r = canvas.parentElement.getBoundingClientRect();
+  const W = 2400, H = Math.round(W * r.height / r.width);
+  const oldPR = renderer.getPixelRatio();
+  renderer.setPixelRatio(1); renderer.setSize(W, H, false);
+  sun.shadow.mapSize.set(4096, 4096); sun.shadow.map?.dispose(); sun.shadow.map = null;
+  renderer.render(scene, camera);
+  const url = canvas.toDataURL('image/jpeg', 0.92);
+  sun.shadow.mapSize.set(2048, 2048); sun.shadow.map?.dispose(); sun.shadow.map = null;
+  renderer.setPixelRatio(oldPR); resize();
+  $('#shotImg').src = url; $('#modal').hidden = false;
+});
+$('#closeShot').addEventListener('click', () => { $('#modal').hidden = true; });
+$('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('#modal').hidden = true; });
+
+/* ---------------- boot ---------------- */
+applyWood('noce'); applyFinish(); applyMood(); renderViews(); resize();
+const v0 = scenes.cucina.views[0];
+camera.position.set(...v0.pos); controls.target.set(...v0.target);
+useSlab('lastre/crema-blocco-1077.jpg').finally(() => { $('#loading').classList.add('done'); });
+requestAnimationFrame(frame);
+window.__ready = true;
+</script>
