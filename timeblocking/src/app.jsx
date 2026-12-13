@@ -54,7 +54,14 @@ const isFixed = (b) => b.fixed || b.cat === 'meeting';
 const sortBlocks = (bs) => [...bs].sort((a, b) => a.start - b.start || a.dur - b.dur);
 const slotOf = (m) => Math.floor((m - DAY_START) / SLOT);
 const nowMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
-const todayLabel = () => new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+const dkey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const todayKey = () => dkey(new Date());
+const parseKey = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (k, n) => { const d = parseKey(k); d.setDate(d.getDate() + n); return dkey(d); };
+const dayLabel = (k) => parseKey(k).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+const shortLabel = (k) => parseKey(k).toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' });
+const weekOf = (k) => { const off = (parseKey(k).getDay() + 6) % 7; return Array.from({ length: 7 }, (_, i) => addDays(k, i - off)); };
+const relLabel = (k) => { const t = todayKey(); return k === t ? 'Oggi' : k === addDays(t, 1) ? 'Domani' : k === addDays(t, -1) ? 'Ieri' : null; };
 
 function energyRanges(energy) {
   const out = []; let s = null;
@@ -170,20 +177,41 @@ function exampleDay() {
 }
 const emptyDay = () => ({ theme: '', energy: Array(SLOTS).fill(false), blocks: [], tasks: [] });
 
-/* ---------------- persistence ---------------- */
-function loadState() {
+/* ---------------- persistence (multi-day) ----------------
+   store = { days: { 'YYYY-MM-DD': { theme, energy, blocks } }, tasks: [...], sample } */
+const STORE_KEY2 = 'ritmo.timeblocking.v2';
+const validDay = (d) => d && Array.isArray(d.blocks) && Array.isArray(d.energy) && d.energy.length === SLOTS;
+const pickDay = (d) => ({ theme: d.theme || '', energy: d.energy, blocks: d.blocks });
+function loadStore() {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw2 = localStorage.getItem(STORE_KEY2);
+    if (raw2) {
+      const s = JSON.parse(raw2);
+      if (s && s.days && Array.isArray(s.tasks)) {
+        const days = {}; for (const k in s.days) if (validDay(s.days[k])) days[k] = pickDay(s.days[k]);
+        return { days, tasks: s.tasks, sample: !!s.sample };
+      }
+    }
+    const raw = localStorage.getItem(STORE_KEY); // v1: single day → migrate onto today
     if (raw) {
       const s = JSON.parse(raw);
-      if (s && Array.isArray(s.blocks) && Array.isArray(s.energy) && s.energy.length === SLOTS) return s;
+      if (validDay(s)) return { days: { [todayKey()]: pickDay(s) }, tasks: s.tasks || [], sample: !!s.sample };
     }
   } catch (e) { /* storage unavailable */ }
   return null;
 }
-function saveState(s) {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); return true; } catch (e) { return false; }
+function saveStore(s) {
+  try { localStorage.setItem(STORE_KEY2, JSON.stringify(s)); return true; } catch (e) { return false; }
 }
+const sampleStore = () => { const ex = exampleDay(); return { days: { [todayKey()]: pickDay(ex) }, tasks: ex.tasks, sample: true }; };
+/* a day never opened before inherits the energy bands of the closest earlier planned day */
+function dayOf(store, k) {
+  if (store.days[k]) return store.days[k];
+  const prev = Object.keys(store.days).filter((x) => x < k && store.days[x].energy.some(Boolean)).sort().pop()
+    || Object.keys(store.days).filter((x) => store.days[x].energy.some(Boolean)).sort()[0];
+  return { theme: '', energy: prev ? [...store.days[prev].energy] : Array(SLOTS).fill(false), blocks: [] };
+}
+const plannedMin = (d) => (d ? d.blocks.filter((b) => b.cat !== 'buffer').reduce((s, b) => s + b.dur, 0) : 0);
 
 /* ---------------- coach ---------------- */
 function analyze(state, now) {
@@ -421,7 +449,60 @@ function Backlog({ tasks, setTasks, onSchedule, onDragTask }) {
 }
 
 /* ---------------- Timeline ---------------- */
-function Timeline({ state, setBlocks, setEnergy, now, nowLive, dragTask, onDropTask, onEdit, onReflow, sim, setSim, checkpoint }) {
+/* ---------------- day navigation ---------------- */
+function DayNav({ date, setDate, store, dragTask, onDropOnDay }) {
+  const today = todayKey();
+  const week = weekOf(date);
+  const pickRef = useRef(null);
+  const [over, setOver] = useState(null);
+  const openPicker = () => { const el = pickRef.current; if (!el) return; try { el.showPicker(); } catch (e) { el.focus(); el.click(); } };
+  const rel = relLabel(date);
+  return (
+    <div className="border-b border-line bg-panel px-3 pb-2 pt-2.5 sm:px-4">
+      <div className="mb-2 flex items-center gap-1">
+        <IconBtn label="Giorno precedente" onClick={() => setDate(addDays(date, -1))} className="h-8 w-8"><ChevronLeft size={16} /></IconBtn>
+        <button onClick={openPicker} className="relative inline-flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[13.5px] hover:bg-hover" title="Scegli una data">
+          <CalendarDays size={15} className="shrink-0 text-mute" />
+          <span className="truncate font-semibold capitalize text-ink">{dayLabel(date)}</span>
+          {rel && <span className={`rounded px-1.5 py-[1px] text-[10.5px] font-semibold ${rel === 'Oggi' ? 'bg-now text-white' : 'bg-hover text-mute'}`}>{rel}</span>}
+          <input ref={pickRef} type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} aria-label="Data" tabIndex={-1}
+            className="pointer-events-none absolute bottom-0 left-0 h-0 w-0 opacity-0" />
+        </button>
+        <IconBtn label="Giorno successivo" onClick={() => setDate(addDays(date, 1))} className="h-8 w-8"><ChevronRight size={16} /></IconBtn>
+        {date !== today && (
+          <button onClick={() => setDate(today)} className="anim-in ml-1 rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink hover:border-ink">Oggi</button>
+        )}
+        <div className="ml-auto hidden items-center gap-0.5 sm:flex">
+          <IconBtn label="Settimana precedente" onClick={() => setDate(addDays(date, -7))} className="h-7 w-7"><ChevronLeft size={14} /><ChevronLeft size={14} className="-ml-2.5" /></IconBtn>
+          <IconBtn label="Settimana successiva" onClick={() => setDate(addDays(date, 7))} className="h-7 w-7"><ChevronRight size={14} /><ChevronRight size={14} className="-ml-2.5" /></IconBtn>
+        </div>
+      </div>
+      <div className="grid grid-cols-7 gap-1" role="tablist" aria-label="Settimana">
+        {week.map((k) => {
+          const d = store.days[k];
+          const load = Math.min(1, plannedMin(d) / DAY_LEN);
+          const sel = k === date; const isT = k === today; const past = k < today;
+          const pd = parseKey(k);
+          return (
+            <button key={k} role="tab" aria-selected={sel} onClick={() => setDate(k)}
+              onDragOver={(e) => { if (dragTask) { e.preventDefault(); setOver(k); } }} onDragLeave={() => setOver(null)}
+              onDrop={(e) => { e.preventDefault(); setOver(null); if (dragTask) onDropOnDay(dragTask, k); }}
+              title={`${dayLabel(k)}${d && d.theme ? ' · ' + d.theme : ''}${d ? ' · ' + fmtDur(plannedMin(d) || 0) + ' pianificati' : ''}`}
+              className={`group flex flex-col items-center rounded-lg border px-0.5 py-1.5 transition ${sel ? 'border-ink bg-ink text-panel' : over === k ? 'border-accent bg-accent-soft' : 'border-transparent hover:bg-hover'} ${past && !sel ? 'opacity-60' : ''}`}>
+              <span className={`text-[10px] font-semibold uppercase tracking-wide ${sel ? 'text-panel/70' : 'text-mute'}`}>{pd.toLocaleDateString('it-IT', { weekday: 'short' }).replace('.', '')}</span>
+              <span className={`mt-0.5 flex h-6 w-6 items-center justify-center rounded-full font-mono text-[12.5px] font-semibold ${isT && !sel ? 'bg-now text-white' : ''}`}>{pd.getDate()}</span>
+              <span className={`mt-1 h-1 w-7 overflow-hidden rounded-full ${sel ? 'bg-panel/25' : 'bg-line'}`}>
+                <span className={`block h-full rounded-full ${sel ? 'bg-panel' : load > 0.8 ? 'bg-[var(--warn)]' : 'bg-accent'}`} style={{ width: `${load * 100}%` }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Timeline({ state, setBlocks, setEnergy, now, nowLive, dragTask, onDropTask, onEdit, onReflow, sim, setSim, checkpoint, isToday = true, dateText }) {
   const { blocks, energy } = state;
   const gridRef = useRef(null);
   const scrollRef = useRef(null);
@@ -433,7 +514,7 @@ function Timeline({ state, setBlocks, setEnergy, now, nowLive, dragTask, onDropT
 
   useEffect(() => {
     const el = scrollRef.current; if (!el) return;
-    const target = clamp(now, DAY_START, DAY_END);
+    const target = now >= DAY_START && now <= DAY_END ? now : 9 * 60;
     el.scrollTop = Math.max(0, (target - DAY_START - 60) * PX);
   }, []);
 
@@ -500,13 +581,16 @@ function Timeline({ state, setBlocks, setEnergy, now, nowLive, dragTask, onDropT
   for (let m = DAY_START; m <= DAY_END; m += 60) hours.push(m);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
-        <div className="flex items-center gap-2 text-[13px]">
-          <CalendarDays size={15} className="text-mute" />
-          <span className="font-semibold capitalize text-ink">{todayLabel()}</span>
-          <span className="hidden font-mono text-[11px] text-mute sm:inline">07:00 – 21:00</span>
+        <div className="flex items-center gap-2 text-[12px] text-mute">
+          <Clock size={14} />
+          <span className="font-mono">07:00 – 21:00</span>
+          {state.theme && <span className="hidden max-w-[220px] truncate rounded bg-hover px-1.5 py-[1px] text-[11px] font-medium text-ink sm:inline">{state.theme}</span>}
         </div>
+        {!isToday ? (
+          <span className="py-1 text-[11.5px] text-mute">{dateText}</span>
+        ) : (
         <div className="flex flex-wrap items-center gap-1.5">
           <div className={`flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${sim.on ? 'border-now text-now' : 'border-line text-mute'}`}>
             <label className="flex cursor-pointer items-center gap-1.5">
@@ -526,6 +610,7 @@ function Timeline({ state, setBlocks, setEnergy, now, nowLive, dragTask, onDropT
             <FastForward size={13} /> Ricalcola da ora
           </button>
         </div>
+        )}
       </div>
 
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden" onPointerMove={onPointerMove}>
@@ -740,7 +825,7 @@ function TipCard() {
 }
 
 /* ---------------- Editor dialog ---------------- */
-function Editor({ block, onSave, onClose, onDelete, onUnschedule }) {
+function Editor({ block, onSave, onClose, onDelete, onUnschedule, onMove, date }) {
   const [b, setB] = useState(block);
   const [item, setItem] = useState('');
   const titleRef = useRef(null);
@@ -815,6 +900,17 @@ function Editor({ block, onSave, onClose, onDelete, onUnschedule }) {
           <button type="button" onClick={addItem} className="rounded-lg border border-line px-2.5 text-mute hover:text-ink" aria-label="Aggiungi"><Plus size={14} /></button>
         </div>
 
+        <div className="mt-4 rounded-xl border border-line bg-bg p-2.5">
+          <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-mute">Sposta su un altro giorno</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button type="button" onClick={() => onMove(b, addDays(date, 1))} className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-ink"><ChevronRight size={13} /> Giorno dopo</button>
+            <button type="button" onClick={() => onMove(b, addDays(date, 7))} className="inline-flex items-center gap-1 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-xs font-semibold text-ink hover:border-ink">+1 settimana</button>
+            <input type="date" aria-label="Sposta al giorno" defaultValue="" min={todayKey()}
+              onChange={(e) => e.target.value && e.target.value !== date && onMove(b, e.target.value)}
+              className="min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 py-1.5 text-xs text-ink outline-none focus:border-ink" />
+          </div>
+        </div>
+
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => onDelete(b.id)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--warn)] hover:bg-warn-soft"><Trash2 size={13} /> Elimina</button>
           <button type="button" onClick={() => onUnschedule(b.id)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-mute hover:bg-hover hover:text-ink"><Undo2 size={13} /> Al backlog</button>
@@ -826,9 +922,9 @@ function Editor({ block, onSave, onClose, onDelete, onUnschedule }) {
 }
 
 /* ---------------- Export / confirm dialogs ---------------- */
-function toMarkdown(state) {
+function toMarkdown(state, date) {
   const { blocks, theme, energy, tasks } = state;
-  const lines = [`# Piano della giornata — ${todayLabel()}`, ''];
+  const lines = [`# Piano della giornata — ${dayLabel(date)}`, ''];
   if (theme) lines.push(`**Tema:** ${theme}`);
   const er = energyRanges(energy);
   if (er.length) lines.push(`**Alta energia 🔥:** ${er.map(([a, b]) => `${fmt(a)}–${fmt(b)}`).join(', ')}`);
@@ -892,8 +988,10 @@ function Confirm({ title, text, confirm, onYes, onNo }) {
 
 /* ---------------- App ---------------- */
 function App() {
-  const [state, setState] = useState(() => loadState() || { ...exampleDay(), sample: true });
+  const [store, setStore] = useState(() => loadStore() || sampleStore());
+  const [date, setDateRaw] = useState(todayKey);
   const [history, setHistory] = useState([]);
+  const state = useMemo(() => ({ ...dayOf(store, date), tasks: store.tasks, sample: store.sample }), [store, date]);
   const [sim, setSim] = useState({ on: false, time: 0 });
   const [nowLive, setNowLive] = useState(nowMinutes());
   const [dragTask, setDragTask] = useState(null);
@@ -907,10 +1005,14 @@ function App() {
   const [themeFocus, setThemeFocus] = useState(false);
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('ritmo.theme'); } catch (e) { return null; } });
 
-  const now = sim.on ? sim.time : nowLive;
+  const today = todayKey();
+  const isToday = date === today;
+  // on other days there is no "now": past days count as fully elapsed, future days as not started
+  const now = isToday ? (sim.on ? sim.time : nowLive) : date < today ? DAY_END + 1 : DAY_START - 1;
+  const setDate = (k) => { setDateRaw(k); setEditId(null); };
 
   useEffect(() => { const t = setInterval(() => setNowLive(nowMinutes()), 30000); return () => clearInterval(t); }, []);
-  useEffect(() => { const t = setTimeout(() => setSaved(saveState(state)), 250); return () => clearTimeout(t); }, [state]);
+  useEffect(() => { const t = setTimeout(() => setSaved(saveStore(store)), 250); return () => clearTimeout(t); }, [store]);
   useEffect(() => {
     if (dark) document.documentElement.dataset.theme = dark; else delete document.documentElement.dataset.theme;
     try { dark ? localStorage.setItem('ritmo.theme', dark) : localStorage.removeItem('ritmo.theme'); } catch (e) { /* ignore */ }
@@ -919,15 +1021,65 @@ function App() {
   const flash = (msg) => { setToast({ msg, k: Date.now() }); };
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t); }, [toast]);
 
-  const commit = (fn, skipHistory) => setState((s) => {
+  // every edit works on the "view" of the selected day and is written back into the store
+  const commitOn = (k, fn, skipHistory) => setStore((s) => {
     if (!skipHistory) setHistory((h) => [...h.slice(-30), s]);
-    const n = fn(s); return { ...n, sample: false };
+    const n = fn({ ...dayOf(s, k), tasks: s.tasks });
+    return { days: { ...s.days, [k]: pickDay(n) }, tasks: n.tasks, sample: false };
   });
+  const commit = (fn, skipHistory) => commitOn(date, fn, skipHistory);
+  const placeOn = (blocks, energy, b, prefer) => {
+    if (prefer != null && prefer >= DAY_START && prefer + b.dur <= DAY_END && isFree(blocks, prefer, b.dur)) return prefer;
+    return findSlot(blocks, b.dur, b.cat, energy, DAY_START);
+  };
+  const moveToDay = (b, k) => {
+    const target = dayOf(store, k);
+    const s = placeOn(target.blocks, target.energy, b, b.start);
+    setHistory((h) => [...h.slice(-30), store]);
+    setStore((st) => {
+      const from = dayOf(st, date); const to = dayOf(st, k);
+      const nb = s == null ? null : { ...b, start: s, done: false };
+      const days = { ...st.days, [date]: { ...from, blocks: from.blocks.filter((x) => x.id !== b.id) } };
+      days[k] = nb ? { ...to, blocks: sortBlocks([...to.blocks, nb]) } : to;
+      const tasks = nb ? st.tasks : [{ id: uid(), title: b.title, dur: b.dur, cat: b.cat, ...(b.items ? { items: b.items } : {}) }, ...st.tasks];
+      return { days, tasks, sample: false };
+    });
+    setEditId(null);
+    flash(s == null ? `${shortLabel(k)} è pieno: "${b.title}" è tornato nel backlog` : `"${b.title}" spostato a ${relLabel(k)?.toLowerCase() || shortLabel(k)} alle ${fmt(s)}`);
+  };
+  const scheduleOnDay = (t, k) => {
+    const target = dayOf(store, k);
+    const s = findSlot(target.blocks, t.dur, t.cat, target.energy, k === today ? clamp(nowLive, DAY_START, DAY_END) : DAY_START);
+    setDragTask(null);
+    if (s == null) { flash(`Nessuno spazio libero ${shortLabel(k)}`); return; }
+    commitOn(k, (st) => ({ ...st, tasks: st.tasks.filter((x) => x.id !== t.id), blocks: sortBlocks([...st.blocks, taskToBlock(t, s)]) }));
+    flash(`"${t.title}" pianificato ${relLabel(k)?.toLowerCase() || shortLabel(k)} alle ${fmt(s)}`);
+  };
+  const rollover = () => {
+    const left = state.blocks.filter((b) => !b.done && b.cat !== 'buffer' && b.cat !== 'meeting');
+    if (!left.length) { flash('Nessun blocco da rimandare: tutto fatto 🎉'); return; }
+    const k = addDays(date, 1);
+    const from = dayOf(store, date); const to = dayOf(store, k);
+    const ids = new Set(left.map((b) => b.id));
+    const tb = [...to.blocks]; let tasks = store.tasks; let back = 0;
+    for (const b of sortBlocks(left)) {
+      const s = placeOn(tb, to.energy, b, b.start);
+      if (s == null) { tasks = [{ id: uid(), title: b.title, dur: b.dur, cat: b.cat, ...(b.items ? { items: b.items } : {}) }, ...tasks]; back++; } else tb.push({ ...b, start: s });
+    }
+    setHistory((h) => [...h.slice(-30), store]);
+    setStore({ days: { ...store.days, [date]: { ...from, blocks: from.blocks.filter((x) => !ids.has(x.id)) }, [k]: { ...to, blocks: sortBlocks(tb) } }, tasks, sample: false });
+    flash(`${left.length} blocch${left.length === 1 ? 'o rimandato' : 'i rimandati'} a ${relLabel(k)?.toLowerCase() || shortLabel(k)}${back ? ` · ${back} nel backlog (giorno pieno)` : ''}`);
+  };
+  const copyEnergyFrom = () => {
+    const prev = addDays(date, -1); const p = store.days[prev];
+    if (!p || !p.energy.some(Boolean)) { flash('Il giorno prima non ha fasce di energia da copiare'); return; }
+    commit((s) => ({ ...s, energy: [...p.energy] })); flash('Fasce 🔥 copiate dal giorno prima');
+  };
   const setBlocks = (fn, live) => commit((s) => ({ ...s, blocks: typeof fn === 'function' ? fn(s.blocks) : fn }), live);
   const setTasks = (fn) => commit((s) => ({ ...s, tasks: typeof fn === 'function' ? fn(s.tasks) : fn }));
   const setEnergy = (fn) => commit((s) => ({ ...s, energy: fn(s.energy) }), true);
-  const checkpoint = () => setHistory((h) => [...h.slice(-30), state]);
-  const undo = () => setHistory((h) => { if (!h.length) return h; setState(h[h.length - 1]); flash('Modifica annullata'); return h.slice(0, -1); });
+  const checkpoint = () => setHistory((h) => [...h.slice(-30), store]);
+  const undo = () => setHistory((h) => { if (!h.length) return h; setStore(h[h.length - 1]); flash('Modifica annullata'); return h.slice(0, -1); });
 
   useEffect(() => {
     const k = (e) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !/input|textarea|select/i.test(e.target.tagName)) { e.preventDefault(); undo(); } };
@@ -1003,7 +1155,7 @@ function App() {
     onYes: () => { commit(() => exampleDay()); setConfirm(null); flash('Giornata d\'esempio caricata'); },
   });
   const clearDay = () => setConfirm({
-    title: 'Iniziare una giornata vuota?', text: 'Rimuove blocchi e fasce di energia. Il backlog resta, così puoi ripianificare.', confirm: 'Svuota giornata',
+    title: `Svuotare ${dayLabel(date)}?`, text: 'Rimuove blocchi e fasce di energia di questo giorno. Gli altri giorni non cambiano e le attività non completate tornano nel backlog.', confirm: 'Svuota giornata',
     onYes: () => { commit((s) => ({ ...emptyDay(), tasks: [...s.tasks, ...s.blocks.filter((b) => !b.done && b.cat !== 'buffer').map((b) => ({ id: uid(), title: b.title, dur: b.dur, cat: b.cat, ...(b.items ? { items: b.items } : {}) }))] })); setConfirm(null); flash('Giornata svuotata, attività non completate nel backlog'); },
   });
 
@@ -1019,6 +1171,8 @@ function App() {
           <button onClick={() => setExportOpen(true)} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-2 text-[11.5px] font-semibold text-ink hover:border-ink"><FileText size={13} /> Esporta piano</button>
           <button onClick={clearDay} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-2 text-[11.5px] font-semibold text-ink hover:border-ink"><RotateCcw size={13} /> Nuova giornata</button>
           <button onClick={undo} disabled={!history.length} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-2 text-[11.5px] font-semibold text-ink hover:border-ink disabled:opacity-40"><Undo2 size={13} /> Annulla</button>
+          <button onClick={rollover} title="Sposta al giorno dopo i blocchi non completati (riunioni e buffer esclusi)" className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-2 text-[11.5px] font-semibold text-ink hover:border-ink"><ChevronRight size={13} /> Rimanda a domani</button>
+          <button onClick={copyEnergyFrom} title="Copia le fasce di alta energia dal giorno precedente" className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line px-2 py-2 text-[11.5px] font-semibold text-ink hover:border-ink"><Flame size={13} /> Fasce di ieri</button>
         </div>
         <p className="mt-2.5 flex items-center gap-1.5 text-[11px] text-mute">
           <span className={`h-1.5 w-1.5 rounded-full ${saved ? 'bg-[var(--ok)]' : 'bg-[var(--warn)]'}`} />
@@ -1067,7 +1221,7 @@ function App() {
       </header>
       {state.sample && (
         <div className="flex items-center gap-2 border-b border-line bg-accent-soft px-5 py-1.5 text-[12px] text-ink">
-          <Info size={13} className="text-accent" /> Stai vedendo una giornata d'esempio. Modificala liberamente o parti da zero con "Nuova giornata".
+          <Info size={13} className="text-accent" /> Stai vedendo una giornata d'esempio. Modificala liberamente, parti da zero con "Nuova giornata" o usa le frecce in alto per pianificare altri giorni.
         </div>
       )}
 
@@ -1076,8 +1230,9 @@ function App() {
         <aside className={`min-h-0 border-r border-line bg-side ${tab === 'backlog' ? 'block' : 'hidden'} md:block`}>
           <Backlog tasks={state.tasks} setTasks={setTasks} onSchedule={(t) => { schedule(t); setTab('day'); }} onDragTask={setDragTask} />
         </aside>
-        <main className={`min-h-0 min-w-0 ${tab === 'day' ? 'block' : 'hidden'} md:block`}>
-          <Timeline state={state} setBlocks={setBlocks} setEnergy={setEnergy} now={now} nowLive={nowLive}
+        <main className={`min-h-0 min-w-0 flex-col ${tab === 'day' ? 'flex' : 'hidden'} md:flex`}>
+          <DayNav date={date} setDate={setDate} store={store} dragTask={dragTask} onDropOnDay={scheduleOnDay} />
+          <Timeline key={date} isToday={isToday} dateText={date < today ? 'Giornata passata · consultazione e revisione' : 'Pianificazione futura'} state={state} setBlocks={setBlocks} setEnergy={setEnergy} now={now} nowLive={nowLive}
             dragTask={dragTask} onDropTask={dropTask} onEdit={setEditId} onReflow={reflow} sim={sim} setSim={setSim} checkpoint={checkpoint} />
         </main>
         <aside className={`min-h-0 overflow-y-auto border-l border-line bg-side ${tab === 'coach' ? 'block' : 'hidden'} xl:block`}>
@@ -1111,8 +1266,8 @@ function App() {
       {editing && <Editor key={editing.id} block={editing} onClose={() => setEditId(null)}
         onSave={(b) => { setBlocks((bs) => sortBlocks(bs.map((x) => (x.id === b.id ? { ...b, title: b.title.trim() || 'Senza titolo' } : x)))); setEditId(null); }}
         onDelete={(id) => { setBlocks((bs) => bs.filter((x) => x.id !== id)); setEditId(null); flash('Blocco eliminato · Ctrl+Z per annullare'); }}
-        onUnschedule={(id) => unschedule(id)} />}
-      {exportOpen && <ExportDialog text={toMarkdown(state)} onClose={() => setExportOpen(false)} />}
+        onUnschedule={(id) => unschedule(id)} onMove={moveToDay} date={date} />}
+      {exportOpen && <ExportDialog text={toMarkdown(state, date)} onClose={() => setExportOpen(false)} />}
       {confirm && <Confirm {...confirm} onNo={() => setConfirm(null)} />}
       {toast && (
         <div key={toast.k} role="status" className="anim-toast fixed bottom-20 left-1/2 z-[60] max-w-[calc(100%-32px)] -translate-x-1/2 rounded-xl bg-ink px-4 py-2.5 text-[12.5px] font-medium text-panel shadow-lift md:bottom-6">
