@@ -4,7 +4,7 @@ const {
   Flame, Plus, Clock, Trash2, X, GripVertical, CalendarPlus, Layers, Sparkles, AlertTriangle,
   CheckCircle2, Lightbulb, FileText, Copy, RotateCcw, FastForward, Sun, Moon, Coffee, Users,
   Brain, Inbox, Shield, ChevronLeft, ChevronRight, Check, Pencil, Undo2, Zap, BarChart3, Target,
-  Lock, Unlock, Timer, PanelRight, ListTodo, CalendarDays, Info, Wand2, SquareStack,
+  Lock, Unlock, Bell, BellOff, BellRing, Volume2, VolumeX, Timer, PanelRight, ListTodo, CalendarDays, Info, Wand2, SquareStack,
 } = LucideReact;
 
 /* ---------------- constants ---------------- */
@@ -449,6 +449,110 @@ function Backlog({ tasks, setTasks, onSchedule, onDragTask }) {
 }
 
 /* ---------------- Timeline ---------------- */
+/* ---------------- reminders ---------------- */
+const NOTIFY_KEY = 'ritmo.notify';
+const NOTIFY_DEFAULT = { on: true, lead: 5, end: true, sound: true, system: false };
+function loadNotify() { try { return { ...NOTIFY_DEFAULT, ...JSON.parse(localStorage.getItem(NOTIFY_KEY) || '{}') }; } catch (e) { return NOTIFY_DEFAULT; } }
+const notifPerm = () => { try { return typeof Notification === 'undefined' ? 'unsupported' : Notification.permission; } catch (e) { return 'unsupported'; } };
+let audioCtx = null;
+function chime() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime;
+    [[880, 0], [1318.5, 0.16]].forEach(([f, d]) => {
+      const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.18, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.55);
+      o.connect(g); g.connect(audioCtx.destination); o.start(t0 + d); o.stop(t0 + d + 0.6);
+    });
+  } catch (e) { /* audio unavailable */ }
+}
+
+function NotifyMenu({ cfg, setCfg, onClose, onTest }) {
+  const [perm, setPerm] = useState(notifPerm());
+  const ask = async () => {
+    try { const r = await Notification.requestPermission(); setPerm(r); if (r === 'granted') setCfg((c) => ({ ...c, system: true })); } catch (e) { setPerm('unsupported'); }
+  };
+  useEffect(() => { const k = (e) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const Row = ({ label, hint, checked, onChange, disabled }) => (
+    <label className={`flex cursor-pointer items-start gap-2.5 rounded-lg px-2 py-1.5 hover:bg-hover ${disabled ? 'pointer-events-none opacity-40' : ''}`}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-3.5 w-3.5 accent-[var(--accent)]" />
+      <span><span className="block text-[12.5px] font-medium text-ink">{label}</span>{hint && <span className="block text-[11px] text-mute">{hint}</span>}</span>
+    </label>
+  );
+  return (
+    <div className="fixed inset-0 z-50" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-label="Promemoria" className="anim-pop absolute right-3 top-14 w-[300px] max-w-[calc(100%-24px)] rounded-xl border border-line bg-panel p-3 shadow-lift">
+        <div className="mb-1 flex items-center gap-2">
+          <BellRing size={15} className="text-accent" />
+          <span className="text-[13px] font-semibold text-ink">Promemoria</span>
+          <IconBtn label="Chiudi" onClick={onClose} className="ml-auto"><X size={15} /></IconBtn>
+        </div>
+        <Row label="Avvisami quando inizia un blocco" checked={cfg.on} onChange={(v) => setCfg((c) => ({ ...c, on: v }))} />
+        <div className={`mb-1 ml-8 flex items-center gap-1 ${cfg.on ? '' : 'pointer-events-none opacity-40'}`}>
+          {[0, 5, 10, 15].map((m) => (
+            <button key={m} onClick={() => setCfg((c) => ({ ...c, lead: m }))} aria-pressed={cfg.lead === m}
+              className={`rounded-md px-2 py-1 font-mono text-[11px] ${cfg.lead === m ? 'bg-ink text-panel' : 'bg-hover text-mute hover:text-ink'}`}>{m === 0 ? 'all\'ora' : `-${m}m`}</button>
+          ))}
+        </div>
+        <Row label="Avvisami a fine blocco" hint="Per segnarlo fatto o allungarlo di 15 minuti" checked={cfg.end} onChange={(v) => setCfg((c) => ({ ...c, end: v }))} />
+        <Row label="Suono" checked={cfg.sound} onChange={(v) => setCfg((c) => ({ ...c, sound: v }))} />
+        <div className="mt-1 rounded-lg border border-line bg-bg p-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[12px] font-medium text-ink">Notifiche di sistema</span>
+            {perm === 'granted' ? (
+              <label className="ml-auto flex items-center gap-1.5 text-[11px] text-mute"><input type="checkbox" checked={cfg.system} onChange={(e) => setCfg((c) => ({ ...c, system: e.target.checked }))} className="h-3.5 w-3.5 accent-[var(--accent)]" /> attive</label>
+            ) : perm === 'default' ? (
+              <button onClick={ask} className="ml-auto rounded-md bg-ink px-2 py-1 text-[11px] font-semibold text-panel">Consenti</button>
+            ) : <span className="ml-auto text-[11px] text-mute">{perm === 'denied' ? 'bloccate' : 'non disponibili'}</span>}
+          </div>
+          <p className="mt-1 text-[10.5px] leading-snug text-mute">
+            {perm === 'denied' ? 'Le hai bloccate: riattivale dalle impostazioni del sito nel browser.' : perm === 'unsupported' ? 'Questo browser o questa finestra non le permette: restano l\'avviso nella pagina e il suono.' : 'Arrivano anche se la scheda è in secondo piano.'}
+          </p>
+        </div>
+        <div className="mt-2 flex items-center gap-2">
+          <button onClick={onTest} className="inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-[11.5px] font-semibold text-ink hover:border-ink"><Bell size={13} /> Prova</button>
+          <span className="text-[10.5px] leading-snug text-mute">Funzionano con Ritmo aperto in una scheda.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AlertStack({ alerts, onDismiss, onDone, onExtend, onOpen }) {
+  if (!alerts.length) return null;
+  return (
+    <div className="pointer-events-none fixed right-3 top-16 z-[55] flex w-[330px] max-w-[calc(100%-24px)] flex-col gap-2" aria-live="assertive">
+      {alerts.slice(-3).map((a) => {
+        const C = CATS[a.cat] || CATS.deep; const I = C.icon;
+        return (
+          <div key={a.key} role="alert" className={`cat-${a.cat} anim-slide pointer-events-auto overflow-hidden rounded-xl border border-line bg-panel shadow-lift`}>
+            <div className="flex gap-2.5 border-l-4 border-[var(--c)] p-3">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--tint)] text-[var(--ctext)]"><I size={15} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-mute">{a.kind === 'end' ? 'Blocco terminato' : a.lead > 0 ? `Tra ${a.lead} minuti` : 'Inizia ora'}</div>
+                <div className="truncate text-[13.5px] font-semibold text-ink">{a.title}</div>
+                <div className="font-mono text-[11px] text-mute">{fmt(a.start)}–{fmt(a.end)} · {C.short}</div>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {a.kind === 'end' ? (
+                    <>
+                      <button onClick={() => onDone(a)} className="inline-flex items-center gap-1 rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-semibold text-panel"><Check size={12} /> Fatto</button>
+                      <button onClick={() => onExtend(a)} className="rounded-md border border-line px-2.5 py-1 text-[11.5px] font-semibold text-ink hover:border-ink">+15 min</button>
+                    </>
+                  ) : (
+                    <button onClick={() => onOpen(a)} className="rounded-md bg-ink px-2.5 py-1 text-[11.5px] font-semibold text-panel">Apri blocco</button>
+                  )}
+                  <button onClick={() => onDismiss(a)} className="rounded-md px-2.5 py-1 text-[11.5px] font-semibold text-mute hover:bg-hover hover:text-ink">OK</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 /* ---------------- day navigation ---------------- */
 function DayNav({ date, setDate, store, dragTask, onDropOnDay }) {
   const today = todayKey();
@@ -1003,6 +1107,11 @@ function App() {
   const [tab, setTab] = useState('day');
   const [coachOpen, setCoachOpen] = useState(false);
   const [themeFocus, setThemeFocus] = useState(false);
+  const [notify, setNotify] = useState(loadNotify);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [alerts, setAlerts] = useState([]);
+  const firedRef = useRef(new Set());
+  const storeRef = useRef(null);
   const [dark, setDark] = useState(() => { try { return localStorage.getItem('ritmo.theme'); } catch (e) { return null; } });
 
   const today = todayKey();
@@ -1013,6 +1122,71 @@ function App() {
 
   useEffect(() => { const t = setInterval(() => setNowLive(nowMinutes()), 30000); return () => clearInterval(t); }, []);
   useEffect(() => { const t = setTimeout(() => setSaved(saveStore(store)), 250); return () => clearTimeout(t); }, [store]);
+  useEffect(() => { try { localStorage.setItem(NOTIFY_KEY, JSON.stringify(notify)); } catch (e) { /* ignore */ } }, [notify]);
+  storeRef.current = store;
+
+  /* reminder engine: checks today's blocks every 15s (simulated time counts too, handy for trying it) */
+  const fire = (a) => {
+    setAlerts((l) => [...l.filter((x) => x.key !== a.key), a]);
+    if (notify.sound) chime();
+    if (notify.system && notifPerm() === 'granted') {
+      try {
+        const head = a.kind === 'end' ? 'Blocco terminato' : a.lead > 0 ? `Tra ${a.lead} min` : 'Inizia ora';
+        const n = new Notification(`${head}: ${a.title}`, { body: `${fmt(a.start)}–${fmt(a.end)} · ${(CATS[a.cat] || CATS.deep).label}`, tag: a.key, silent: !notify.sound });
+        n.onclick = () => { window.focus(); n.close(); };
+      } catch (e) { /* not allowed here */ }
+    }
+  };
+  const simRef = useRef(sim); simRef.current = sim;
+  useEffect(() => {
+    if (!notify.on && !notify.end) return;
+    const tick = () => {
+      const k = todayKey(); const d = storeRef.current.days[k]; if (!d) return;
+      const dnow = new Date();
+      const t = simRef.current.on ? simRef.current.time : dnow.getHours() * 60 + dnow.getMinutes() + dnow.getSeconds() / 60;
+      for (const b of d.blocks) {
+        if (b.cat === 'buffer' || b.done) continue;
+        const base = { id: b.id, title: b.title, cat: b.cat, start: b.start, end: endOf(b), date: k };
+        if (notify.on) {
+          const at = b.start - notify.lead; const key = `${k}:${b.id}:${b.start}:s${notify.lead}`;
+          if (t >= at && t < at + 3 && !firedRef.current.has(key)) { firedRef.current.add(key); fire({ ...base, key, kind: 'start', lead: notify.lead }); }
+        }
+        if (notify.end) {
+          const key = `${k}:${b.id}:${endOf(b)}:e`;
+          if (t >= endOf(b) && t < endOf(b) + 3 && !firedRef.current.has(key)) { firedRef.current.add(key); fire({ ...base, key, kind: 'end' }); }
+        }
+      }
+    };
+    tick();
+    const iv = setInterval(tick, 15000);
+    const vis = () => document.visibilityState === 'visible' && tick();
+    document.addEventListener('visibilitychange', vis);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+  }, [notify, sim.on, sim.time]);
+  // tab title shows pending reminders, useful when the tab is in the background
+  useEffect(() => {
+    const base = 'Ritmo Time Blocking';
+    document.title = alerts.length ? `🔔 ${alerts[alerts.length - 1].title} · Ritmo` : base;
+  }, [alerts]);
+  const dismissAlert = (a) => setAlerts((l) => l.filter((x) => x.key !== a.key));
+  const alertDone = (a) => {
+    commitOn(a.date, (s) => ({ ...s, blocks: s.blocks.map((x) => (x.id === a.id ? { ...x, done: true } : x)) }));
+    dismissAlert(a); flash(`"${a.title}" completato ✓`);
+  };
+  const alertExtend = (a) => {
+    commitOn(a.date, (s) => {
+      const ext = s.blocks.map((x) => (x.id === a.id ? { ...x, dur: x.dur + 15 } : x));
+      const b = ext.find((x) => x.id === a.id); if (!b) return s;
+      return { ...s, blocks: cascade(ext, b.start, { keep: [b.id] }).blocks };
+    });
+    dismissAlert(a); flash(`"${a.title}" allungato di 15 minuti, i blocchi flessibili successivi scorrono in avanti`);
+  };
+  const alertOpen = (a) => { setDateRaw(a.date); setTab('day'); setEditId(a.id); dismissAlert(a); };
+  const testAlert = () => {
+    const d = dayOf(store, todayKey());
+    const b = sortBlocks(d.blocks).find((x) => x.cat !== 'buffer' && !x.done) || { id: 'demo', title: 'Esempio di promemoria', cat: 'deep', start: 9 * 60, dur: 60 };
+    fire({ key: 'test:' + Date.now(), id: b.id, title: b.title, cat: b.cat, start: b.start, end: endOf(b), date: todayKey(), kind: 'start', lead: notify.lead });
+  };
   useEffect(() => {
     if (dark) document.documentElement.dataset.theme = dark; else delete document.documentElement.dataset.theme;
     try { dark ? localStorage.setItem('ritmo.theme', dark) : localStorage.removeItem('ritmo.theme'); } catch (e) { /* ignore */ }
@@ -1213,6 +1387,10 @@ function App() {
             <PanelRight size={14} /> Coach
             {reviewCount > 0 && <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 font-mono text-[10px] text-white">{reviewCount}</span>}
           </button>
+          <IconBtn label="Promemoria" onClick={() => setNotifyOpen(true)} className="relative h-8 w-8">
+            {notify.on || notify.end ? <Bell size={16} /> : <BellOff size={16} />}
+            {(notify.on || notify.end) && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent" />}
+          </IconBtn>
           <IconBtn label={dark === 'dark' || (!dark && matchMedia('(prefers-color-scheme: dark)').matches) ? 'Tema chiaro' : 'Tema scuro'}
             onClick={() => setDark((d) => ((d === 'dark' || (!d && matchMedia('(prefers-color-scheme: dark)').matches)) ? 'light' : 'dark'))} className="h-8 w-8">
             {dark === 'dark' || (!dark && matchMedia('(prefers-color-scheme: dark)').matches) ? <Sun size={16} /> : <Moon size={16} />}
@@ -1269,6 +1447,8 @@ function App() {
         onUnschedule={(id) => unschedule(id)} onMove={moveToDay} date={date} />}
       {exportOpen && <ExportDialog text={toMarkdown(state, date)} onClose={() => setExportOpen(false)} />}
       {confirm && <Confirm {...confirm} onNo={() => setConfirm(null)} />}
+      {notifyOpen && <NotifyMenu cfg={notify} setCfg={setNotify} onClose={() => setNotifyOpen(false)} onTest={testAlert} />}
+      <AlertStack alerts={alerts} onDismiss={dismissAlert} onDone={alertDone} onExtend={alertExtend} onOpen={alertOpen} />
       {toast && (
         <div key={toast.k} role="status" className="anim-toast fixed bottom-20 left-1/2 z-[60] max-w-[calc(100%-32px)] -translate-x-1/2 rounded-xl bg-ink px-4 py-2.5 text-[12.5px] font-medium text-panel shadow-lift md:bottom-6">
           {toast.msg}
